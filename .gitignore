@@ -1,5 +1,7 @@
 /mysql_data/*
 /study/
+/dist/
+/synkgo
 synkgo.json
 synkgo-*.json
 *.json.old

@@ -1,5 +1,6 @@
 /*
-Copyright © 2025 NAME HERE <EMAIL ADDRESS>
+Copyright © 2025-2026 Ennio Simões
+Licensed under the MIT License. See LICENSE file for details.
 */
 package cmd
 
@@ -15,7 +16,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// Version é injetada em tempo de build via -ldflags (ex.: -X .../cmd.Version=v0.1.0).
+// Version is injected at build time via -ldflags (e.g., -X .../cmd.Version=v0.1.0).
 var Version = "dev"
 
 var (
@@ -23,9 +24,9 @@ var (
 	envName string
 )
 
-// resolveConfigPath determina qual arquivo de configuração usar.
-// Aceita um argumento posicional opcional [env] (ex.: "synkgo sync hml" -> synkgo-hml.json),
-// além das flags --env e --config. Por padrão usa synkgo.json (ou descobre synkgo-*.json).
+// resolveConfigPath determines which configuration file to use.
+// Accepts an optional positional [env] argument (e.g., "synkgo sync hml" -> synkgo-hml.json),
+// as well as --env and --config flags. Defaults to synkgo.json (or discovers synkgo-*.json).
 func resolveConfigPath(args []string, allowDiscover bool) (string, error) {
 	env := envName
 	if len(args) > 0 {
@@ -63,7 +64,7 @@ func resolveConfigPath(args []string, allowDiscover bool) (string, error) {
 // rootCmd represents the base command when called without any subcommands
 var rootCmd = &cobra.Command{
 	Use:   "synkgo",
-	Short: "Command line tool for copy database",
+	Short: "Fast, concurrent MySQL table synchronization CLI with PII masking",
 	Long: `
 ....................................................................................................
 ....................................................................................................
@@ -94,9 +95,9 @@ var rootCmd = &cobra.Command{
 ...................................======:................-=====....................................
 ....................................................................................................
 	
-Synkgo is a command line tool for help copy data between databases with same 
-structure. For example: It is useful when you need copy a use case in production for your 
-homolog or develop environment.`,
+Synkgo is a fast, concurrent CLI tool for copying and synchronizing tables between
+MySQL databases with the same schema — ideal for populating staging or development
+environments from production safely with built-in PII anonymization (LGPD/GDPR).`,
 	// Uncomment the following line if your bare application
 	// has an action associated with it:
 	// Run: func(cmd *cobra.Command, args []string) { },

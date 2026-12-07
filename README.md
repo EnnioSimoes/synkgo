@@ -1,30 +1,61 @@
+<div align="center">
+
 # Synkgo
 
 ![Synkgo Logo](./synkgo-logo-2.png)
 
-**Synkgo** é uma ferramenta de linha de comando (CLI) escrita em Go para copiar e sincronizar tabelas entre dois bancos de dados MySQL com a mesma estrutura — ideal para trazer massas de dados de **produção** para ambientes de **homologação ou desenvolvimento** com segurança, velocidade e anonimização de dados sensíveis (LGPD).
+**Fast, concurrent MySQL table synchronization CLI with built-in PII anonymization.**
+
+[![CI & Release](https://github.com/EnnioSimoes/synkgo/actions/workflows/ci.yml/badge.svg)](https://github.com/EnnioSimoes/synkgo/actions/workflows/ci.yml)
+[![Latest Release](https://img.shields.io/github/v/release/EnnioSimoes/synkgo)](https://github.com/EnnioSimoes/synkgo/releases)
+[![Go Version](https://img.shields.io/github/go-mod/go-version/EnnioSimoes/synkgo)](https://go.dev/)
+[![Go Report Card](https://goreportcard.com/badge/github.com/EnnioSimoes/synkgo)](https://goreportcard.com/report/github.com/EnnioSimoes/synkgo)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+
+</div>
 
 ---
 
-## Como funciona
+**Synkgo** is a command-line tool written in Go to copy and synchronize tables between two MySQL databases that share the same schema. It is designed to safely bring realistic datasets from **production** into **staging or development** environments with high throughput, reliability, and on-the-fly data anonymization (LGPD / GDPR friendly).
+
+## Why Synkgo?
+
+- **Concurrent Worker Pool:** Synchronize multiple tables in parallel using configurable goroutines (`--workers`) with live progress bars.
+- **Built-in Data Masking (LGPD / GDPR):** Anonymize sensitive columns (`name`, `company`, `email`, `cpf`, `cnpj`) in memory before writing to the destination — preserving `SQL NULL` values and original formatting.
+- **Safe by Default:** Supports `--dry-run` previews, read-only source credentials, environment variable passwords, `0600` config permissions, explicit `TRUNCATE` confirmation prompts (`y/N`), and graceful cancellation on `Ctrl+C`.
+- **High-Throughput Batch Writes:** Uses dedicated per-table connections (isolating `SET FOREIGN_KEY_CHECKS` per session) and configurable multi-row `INSERT` batches (`--batch-size`) that respect MySQL placeholder limits.
+- **Resilient Execution:** Automatic retries with exponential backoff (`--retries`) for transient database or network errors.
+- **Multi-Environment Ready:** Manage `synkgo-dev.json`, `synkgo-hml.json`, or custom config files effortlessly with auto-discovery and interactive selection.
+
+---
+
+## How It Works
 
 ![Synkgo Pipeline](./docs/synkgo-pipeline.jpg)
 
-1. **Validação e Segurança:** Carrega o `synkgo.json` (com suporte a senhas via variáveis de ambiente), valida nomes de tabelas e regras de mascaramento, e exibe um **aviso explícito com confirmação (`y/N`)** antes de limpar qualquer tabela no destino.
-2. **Modo `--dry-run`:** Permite simular a operação contando linhas na origem e no destino e listando colunas que serão mascaradas, sem modificar dados.
-3. **Execução Assíncrona (Worker Pool):** Copia múltiplas tabelas em paralelo usando goroutines configuráveis (`--workers`), com barra de progresso em tempo real e **retentativas automáticas com backoff exponencial** (`--retries`).
-4. **Anonimização (LGPD):** Substitui dados sensíveis (`name`, `company`, `email`, `cpf`, `cnpj`) em memória antes da gravação, gerando **CPFs e CNPJs matematicamente válidos** e preservando `NULL` e a formatação original.
-5. **Gravação Otimizada:** Usa conexão dedicada por tabela (isolando `SET FOREIGN_KEY_CHECKS` na sessão) e **Batch Insert** configurável (`--batch-size`), respeitando o limite de placeholders do MySQL.
+1. **Validation & Safety:** Loads `synkgo.json` (with optional password injection via environment variables), validates table names and masking rules, and displays an explicit warning with confirmation (`y/N`) before truncating any destination table.
+2. **Dry-Run Preview (`--dry-run`):** Simulates the sync by counting rows in both source and destination databases and listing columns to be masked, without modifying any data.
+3. **Concurrent Execution (Worker Pool):** Copies multiple tables concurrently via a configurable worker pool (`--workers`), displaying real-time progress and automatically retrying transient failures with exponential backoff (`--retries`).
+4. **In-Memory Anonymization:** Replaces sensitive data (`name`, `company`, `email`, `cpf`, `cnpj`) in memory prior to insertion, generating mathematically valid Brazilian **CPF** and **CNPJ** numbers while preserving `NULL` values and punctuation.
+5. **Optimized Batch Writes:** Acquires a dedicated connection per table (scoping `SET FOREIGN_KEY_CHECKS = 0` safely to that session) and writes rows in configurable batches (`--batch-size`).
 
 ---
 
-## Instalação
+## Installation
 
-### Requisitos
-- **Go 1.24+**
-- Acesso a dois bancos **MySQL** (origem e destino) com o mesmo schema nas tabelas selecionadas.
+### Download Pre-Built Binaries (Recommended)
 
-### Compilando a partir do código-fonte
+Download the latest binary for **Linux**, **macOS**, or **Windows** (`amd64` / `arm64`) from the [GitHub Releases](https://github.com/EnnioSimoes/synkgo/releases) page, along with `SHA256SUMS.txt` for checksum verification.
+
+### Install with Go
+
+Requires **Go 1.24+**:
+
+```bash
+go install github.com/EnnioSimoes/synkgo@latest
+```
+
+### Build from Source
 
 ```bash
 git clone https://github.com/EnnioSimoes/synkgo.git
@@ -32,73 +63,73 @@ cd synkgo
 go build -o synkgo .
 ```
 
-Para instalar no seu `$GOPATH/bin`:
+---
+
+## Quick Start
+
+### 1. Initialize Configuration
+
+Create a `synkgo.json` file (automatically saved with `0600` permissions) using either method:
 
 ```bash
-go install .
+# Option A: Generate a complete template (including masking examples) to edit directly
+synkgo config template
+# Or preview the template in your terminal without writing a file:
+synkgo config template --stdout
+
+# Option B: Interactive setup wizard (masks password input and lets you select tables)
+synkgo init
+```
+
+### 2. Inspect Saved Configuration
+
+View source/destination settings (with passwords masked as `********`), selected tables, and masking rules:
+
+```bash
+synkgo config
+```
+
+### 3. List or Re-Select Tables
+
+```bash
+# List source tables, destination tables, and matching tables
+synkgo tables
+
+# Open the interactive selector to update tables in synkgo.json
+synkgo tables --select
+```
+
+### 4. Preview Before Running (`--dry-run`)
+
+**Recommended before every first run:** inspects row counts in source and destination and displays which columns will be masked without truncating or writing anything:
+
+```bash
+synkgo sync --dry-run
+```
+
+### 5. Run the Synchronization
+
+```bash
+# Interactive mode (displays TRUNCATE warning and prompts for y/N confirmation)
+synkgo sync --workers 4 --batch-size 500
+
+# Override tables from the command line
+synkgo sync --tables customers,orders,sales --workers 4
+
+# Use named environments (synkgo-dev.json, synkgo-hml.json)
+synkgo config template hml
+synkgo sync dev --dry-run
+synkgo sync hml --workers 4
+
+# Use a custom config path and skip confirmation (e.g., CI/automation)
+synkgo --config staging.json sync --workers 4 --yes
 ```
 
 ---
 
-## Passo a passo rápido
+## Configuration (`synkgo.json`)
 
-### 1. Inicializar a configuração
-Você pode criar o arquivo `synkgo.json` de duas formas (sempre com permissão restrita `0600`):
-
-```bash
-# Opção A: gerar um template completo com todos os campos (incluindo masking) para editar direto
-./synkgo config template
-# (ou apenas visualizar o template no terminal: ./synkgo config template --stdout)
-
-# Opção B: assistente interativo no terminal (mascara senhas e permite escolher tabelas)
-./synkgo init
-```
-
-### 2. Conferir a configuração salva
-Exibe origem, destino (com senhas mascaradas como `********`) e tabelas configuradas:
-
-```bash
-./synkgo config
-```
-
-### 3. Listar ou re-selecionar tabelas
-```bash
-# Lista tabelas da origem, do destino e as tabelas em comum
-./synkgo tables
-
-# Abre o seletor interativo para atualizar as tabelas no synkgo.json
-./synkgo tables --select
-```
-
-### 4. Simular antes de executar (`--dry-run`)
-**Recomendado sempre antes da primeira execução:** mostra quantas linhas existem na origem e no destino e quais colunas serão mascaradas, sem apagar ou gravar nada:
-
-```bash
-./synkgo sync --dry-run
-```
-
-### 5. Executar a sincronização
-```bash
-# Modo interativo (exibe aviso de TRUNCATE e pede confirmação y/N)
-./synkgo sync --workers 4 --batch-size 500
-
-# Sobrescrevendo tabelas na linha de comando
-./synkgo sync --tables clientes,pedidos,vendas --workers 4
-
-# Usando ambientes padronizados (synkgo-dev.json, synkgo-hml.json)
-./synkgo config template hml
-./synkgo sync dev --dry-run
-./synkgo sync hml --workers 4
-
-# Usando outro arquivo de configuração e pulando o prompt (ex.: CI/automação)
-./synkgo --config homolog.json sync --workers 4 --yes
-```
-
----
-
-## Configuração (`synkgo.json`)
-
-Exemplo completo de arquivo `synkgo.json`:
+Full example of a `synkgo.json` file:
 
 ```json
 {
@@ -135,83 +166,102 @@ Exemplo completo de arquivo `synkgo.json`:
 }
 ```
 
-### Regras de Mascaramento (LGPD)
+### Data Masking Rules
 
-| Regra | O que gera | Exemplo |
+| Rule | Generated Value | Example |
 | --- | --- | --- |
-| `name` | Nome e sobrenome brasileiro plausível | `Mariana Ferreira` |
-| `company` | Razão social brasileira plausível | `Horizonte Tecnologia Ltda` |
-| `email` | E-mail fictício único no domínio seguro `@example.com` | `lucas.silva.1482@example.com` |
-| `cpf` | CPF matematicamente válido (módulo 11), preservando pontuação | `482.193.705-14` ou `48219370514` |
-| `cnpj` | CNPJ matematicamente válido (módulo 11), preservando pontuação | `38.914.520/0001-62` ou `38914520000162` |
+| `name` | Plausible full name | `Mariana Ferreira` |
+| `company` | Plausible company name | `Horizonte Tecnologia Ltda` |
+| `email` | Unique synthetic email under safe `@example.com` domain | `lucas.silva.1482@example.com` |
+| `cpf` | Mathematically valid Brazilian CPF (mod-11), preserving formatting | `482.193.705-14` or `48219370514` |
+| `cnpj` | Mathematically valid Brazilian CNPJ (mod-11), preserving formatting | `38.914.520/0001-62` or `38914520000162` |
 
-> Valores `SQL NULL` são sempre preservados como `NULL`.
+> `SQL NULL` values are always preserved as `NULL`.
 
 ---
 
-## Variáveis de Ambiente e Boas Práticas de Segurança
+## Environment Variables & Security Best Practices
 
-Para evitar gravar senhas em disco no `synkgo.json`, deixe `"password": ""` no arquivo e forneça as senhas por variáveis de ambiente:
+To avoid storing plaintext passwords on disk, leave `"password": ""` in `synkgo.json` and pass credentials via environment variables:
 
 ```bash
-export SYNKGO_SOURCE_PASSWORD="senha_origem_somente_leitura"
-export SYNKGO_DEST_PASSWORD="senha_destino_dev"
+export SYNKGO_SOURCE_PASSWORD="readonly_source_password"
+export SYNKGO_DEST_PASSWORD="dev_destination_password"
 
-./synkgo sync --dry-run
+synkgo sync --dry-run
 ```
 
-### Checklist de Segurança
-- **Use um usuário somente leitura (`SELECT`) na base de origem:** impede qualquer escrita acidental em produção, mesmo se você inverter origem e destino por engano.
-- **Nunca versione `synkgo.json`:** o arquivo já está listado no `.gitignore` e é salvo com permissão `0600`.
-- **Rode `--dry-run` primeiro:** confira sempre o `host:port/database` de destino exibido no alerta antes de confirmar o `TRUNCATE`.
-- **Interrupção segura:** pressionar `Ctrl+C` cancela o `context.Context` e interrompe os workers em andamento de forma limpa.
+### Security Checklist
+
+- **Use a read-only (`SELECT`) user on the source database:** prevents accidental writes to production even if source and destination are swapped by mistake.
+- **Never commit `synkgo.json`:** configuration files are listed in `.gitignore` and created with `0600` permissions.
+- **Always run `--dry-run` first:** verify the destination `host:port/database` printed in the warning before confirming `TRUNCATE`.
+- **Safe cancellation:** pressing `Ctrl+C` cancels the `context.Context` and cleanly stops active workers.
 
 ---
 
-## Referência de Comandos e Flags
+## Command & Flag Reference
 
-### Flags Globais
-| Flag | Curta | Padrão | Descrição |
+### Global Flags
+
+| Flag | Short | Default | Description |
 | --- | --- | --- | --- |
-| `--env` | `-e` | *(vazio)* | Seleciona o ambiente no padrão `synkgo-<env>.json` (ex.: `--env hml` → `synkgo-hml.json`) |
-| `--config` | — | `synkgo.json` | Caminho explícito para um arquivo de configuração JSON |
+| `--env` | `-e` | *(empty)* | Select an environment config named `synkgo-<env>.json` (e.g., `--env hml` -> `synkgo-hml.json`) |
+| `--config` | — | `synkgo.json` | Explicit path to a JSON configuration file |
 
-> Se você não passar `--env` nem `--config` e não existir `synkgo.json`, o Synkgo descobre automaticamente os arquivos `synkgo-*.json` do diretório atual (usa direto se houver 1, ou abre um seletor se houver vários).
+> If neither `--env` nor `--config` is provided and `synkgo.json` does not exist, Synkgo automatically discovers `synkgo-*.json` files in the current directory (uses it directly if one is found, or opens an interactive selector if multiple exist).
 
-### Subcomandos
-| Comando | Descrição |
+### Subcommands
+
+| Command | Description |
 | --- | --- |
-| `synkgo init [env]` | Cria o arquivo `synkgo.json` (ou `synkgo-<env>.json`) e seleciona tabelas interativamente |
-| `synkgo config [env]` | Exibe a configuração atual (com senhas mascaradas e regras de masking) |
-| `synkgo config list` | Lista todos os arquivos `synkgo.json` e `synkgo-*.json` disponíveis no diretório |
-| `synkgo config template [env]` | Gera um arquivo completo de exemplo (`-f`/`--force` sobrescreve, `--stdout` apenas exibe) |
-| `synkgo tables [env]` | Lista tabelas da origem, destino e correspondentes (`-s`/`--select` para escolher) |
-| `synkgo sync [env]` | Executa a cópia assíncrona usando `synkgo.json` ou `synkgo-<env>.json` (ex.: `synkgo sync hml`) |
+| `synkgo init [env]` | Interactively create `synkgo.json` (or `synkgo-<env>.json`) and select tables |
+| `synkgo config [env]` | Display current configuration (with masked passwords and masking rules) |
+| `synkgo config list` | List all `synkgo.json` and `synkgo-*.json` files in the current directory |
+| `synkgo config template [env]` | Generate a complete template file (`-f`/`--force` overwrites, `--stdout` prints to terminal) |
+| `synkgo tables [env]` | List source, destination, and matching tables (`-s`/`--select` to choose interactively) |
+| `synkgo sync [env]` | Run concurrent table synchronization using `synkgo.json` or `synkgo-<env>.json` |
+| `synkgo --version` | Print the installed Synkgo version |
 
-### Flags do `synkgo sync`
-| Flag | Curta | Padrão | Descrição |
+### `synkgo sync` Flags
+
+| Flag | Short | Default | Description |
 | --- | --- | --- | --- |
-| `--workers` | `-w` | `4` | Número de goroutines concorrentes |
-| `--batch-size` | `-b` | `500` | Quantidade de linhas por `INSERT` em lote |
-| `--retries` | `-r` | `3` | Retentativas automáticas por tabela com backoff exponencial |
-| `--tables` | `-t` | *(do config)* | Lista de tabelas separadas por vírgula (sobrescreve o JSON) |
-| `--dry-run` | — | `false` | Apenas conta linhas e lista máscaras sem alterar o destino |
-| `--yes` | `-y` | `false` | Pula o prompt de confirmação `y/N` (para scripts/CI) |
+| `--workers` | `-w` | `4` | Number of concurrent worker goroutines |
+| `--batch-size` | `-b` | `500` | Number of rows per batch `INSERT` |
+| `--retries` | `-r` | `3` | Automatic retries per table with exponential backoff |
+| `--tables` | `-t` | *(from config)* | Comma-separated list of tables (overrides config file) |
+| `--dry-run` | — | `false` | Preview row counts and masking rules without modifying the destination |
+| `--yes` | `-y` | `false` | Skip the `y/N` confirmation prompt (useful for CI/automation) |
 
 ---
 
-## Desenvolvimento e Testes
+## Development & Testing
 
 ```bash
-# Testes unitários com detector de race condition
+# Run unit tests with race detector
 go test -race -v ./...
 
-# Análise estática
+# Run static analysis
 go vet ./...
 
-# Testes de integração ponta a ponta (requer MySQL rodando via docker-compose)
+# Run end-to-end integration tests (requires MySQL via Docker Compose)
 docker compose up -d
 go test -tags=integration -race -v ./internal/engine
 ```
 
-O repositório conta com esteira de CI em `.github/workflows/ci.yml` executando `go vet`, testes unitários com `-race`, testes de integração em MySQL 8 e build de binários para Linux, macOS e Windows.
+Continuous Integration runs automatically via [`.github/workflows/ci.yml`](./.github/workflows/ci.yml), executing `go vet`, unit tests with `-race`, MySQL 8 integration tests, cross-platform binary builds (Linux, macOS, Windows), and automated GitHub Releases on version tags (`v*`).
+
+---
+
+## Contributing
+
+Contributions are welcome! Please read our [Contributing Guide](./CONTRIBUTING.md) and [Code of Conduct](./CODE_OF_CONDUCT.md) before opening an issue or pull request.
+
+## Security
+
+If you discover a security vulnerability, please review our [Security Policy](./SECURITY.md) for responsible disclosure instructions.
+
+## License
+
+This project is licensed under the [MIT License](./LICENSE).

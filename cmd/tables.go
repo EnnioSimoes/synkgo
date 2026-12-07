@@ -1,5 +1,6 @@
 /*
-Copyright © 2025 NAME HERE <EMAIL ADDRESS>
+Copyright © 2025-2026 Ennio Simões
+Licensed under the MIT License. See LICENSE file for details.
 */
 package cmd
 
