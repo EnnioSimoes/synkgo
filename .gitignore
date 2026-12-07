@@ -1,3 +1,6 @@
 /mysql_data/*
+/study/
 synkgo.json
+synkgo-*.json
+*.json.old
 .DS_Store

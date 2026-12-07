@@ -4,103 +4,71 @@ Copyright © 2025 NAME HERE <EMAIL ADDRESS>
 package cmd
 
 import (
+	"fmt"
+
 	"github.com/EnnioSimoes/synkgo/internal/config"
 	"github.com/EnnioSimoes/synkgo/internal/config/prompts"
+	"github.com/EnnioSimoes/synkgo/internal/db"
 	"github.com/spf13/cobra"
 )
 
-func selectTables() ([]string, error) {
-	tablesSource, err := config.GetSourceTables()
-	if err != nil {
-		println("Error to get source tables")
-	}
-
-	tablesDestination, err := config.GetDestinationTables()
-	if err != nil {
-		println("Error to get destination tables")
-	}
-
-	var tablesMatched []string
-
-	for _, table := range tablesSource {
-		for _, tablesDest := range tablesDestination {
-			if table == tablesDest {
-				tablesMatched = append(tablesMatched, table)
-			}
-		}
-	}
-
-	result, _ := prompts.RunMultiSelectTablesPrompt(tablesMatched)
-
-	if len(result) == 0 {
-		println("No tables selected")
-	}
-
-	return result, nil
-}
-
 // tablesCmd represents the tables command
 var tablesCmd = &cobra.Command{
-	Use:   "tables",
-	Short: "Show source and destination tables",
-	Long:  `This command show source and destination tables based in configurations settings on synkgo.json`,
-	Run: func(cmd *cobra.Command, args []string) {
-
-		selectFlag, err := cmd.Flags().GetBool("config")
+	Use:   "tables [env]",
+	Short: "Show or select source and destination tables",
+	Args:  cobra.MaximumNArgs(1),
+	Long:  `Shows source and destination tables based on synkgo.json (or synkgo-<env>.json), or interactively selects which matching tables to sync.`,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		selectFlag, err := cmd.Flags().GetBool("select")
 		if err != nil {
-			println("Error to get select flag")
+			return fmt.Errorf("reading --select flag: %w", err)
+		}
+
+		path, err := resolveConfigPath(args, true)
+		if err != nil {
+			return err
+		}
+
+		cfg, err := config.Load(path)
+		if err != nil {
+			return err
+		}
+
+		sourceTables, destTables, err := config.FetchTables(cmd.Context(), cfg)
+		if err != nil {
+			return err
 		}
 
 		if selectFlag {
-			println("Select tables")
-			tables, err := selectTables()
+			matched := db.MatchTables(sourceTables, destTables)
+			selected, err := prompts.RunMultiSelectTablesPrompt(matched, cfg.Tables)
 			if err != nil {
-				println("Error to select tables")
+				return err
 			}
-
-			configuration, err := config.GetConfigFromFile()
-			if err != nil {
-				println("Error to get config file")
-			}
-
-			configuration.SetTables(tables)
-			config.CreateConfigFile(configuration)
-			return
+			cfg.Tables = selected
+			return config.Save(path, cfg)
 		}
 
-		result, err := config.GetSourceTables()
-		if err != nil {
-			println("Error to get source tables")
-		}
-		println("Source tables:")
-		for _, table := range result {
-			println(table)
+		fmt.Println("Source tables:")
+		for _, table := range sourceTables {
+			fmt.Printf("  - %s\n", table)
 		}
 
-		println("=====================================")
+		fmt.Println("\nDestination tables:")
+		for _, table := range destTables {
+			fmt.Printf("  - %s\n", table)
+		}
 
-		result, err = config.GetDestinationTables()
-		if err != nil {
-			println("Error to get destination tables")
+		matched := db.MatchTables(sourceTables, destTables)
+		fmt.Printf("\nMatching tables (%d):\n", len(matched))
+		for _, table := range matched {
+			fmt.Printf("  - %s\n", table)
 		}
-		println("Destination tables:")
-		for _, table := range result {
-			println(table)
-		}
-		println("\nEnd of tables")
+		return nil
 	},
 }
 
 func init() {
 	rootCmd.AddCommand(tablesCmd)
-	// tablesCmd.Flags().BoolP("config", "c", false, "Select tables for copy")
-	// Here you will define your flags and configuration settings.
-
-	// Cobra supports Persistent Flags which will work for this command
-	// and all subcommands, e.g.:
-	// tablesCmd.PersistentFlags().String("foo", "", "A help for foo")
-
-	// Cobra supports local flags which will only run when this command
-	// is called directly, e.g.:
-	// tablesCmd.Flags().BoolP("toggle", "t", false, "Help message for toggle")
+	tablesCmd.Flags().BoolP("select", "s", false, "Interactively select matching tables to save in config")
 }

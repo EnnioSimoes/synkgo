@@ -8,32 +8,27 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func InitializeConfig() {
-	config.InitializeConfig()
-}
-
 // initCmd represents the init command
 var initCmd = &cobra.Command{
-	Use:   "init",
-	Short: "Initialize synkgo configuration file (synkgo.json)",
-	Long: `Initialize synkgo configuration file (synkgo.json).
-If the file already exists, it will not be overwritten.`,
-	Run: func(cmd *cobra.Command, args []string) {
-		InitializeConfig()
+	Use:   "init [env]",
+	Short: "Initialize synkgo configuration file (synkgo.json or synkgo-<env>.json)",
+	Args:  cobra.MaximumNArgs(1),
+	Long: `Initialize synkgo configuration file (synkgo.json, or synkgo-<env>.json when env is provided).
+If the file already exists, database credentials are preserved and you can re-select tables.
 
+Examples:
+  synkgo init
+  synkgo init dev
+  synkgo init hml`,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		path, err := resolveConfigPath(args, false)
+		if err != nil {
+			return err
+		}
+		return config.Initialize(cmd.Context(), path)
 	},
 }
 
 func init() {
 	rootCmd.AddCommand(initCmd)
-
-	// Here you will define your flags and configuration settings.
-
-	// Cobra supports Persistent Flags which will work for this command
-	// and all subcommands, e.g.:
-	// initCmd.PersistentFlags().String("foo", "", "A help for foo")
-
-	// Cobra supports local flags which will only run when this command
-	// is called directly, e.g.:
-	// initCmd.Flags().BoolP("toggle", "t", false, "Help message for toggle")
 }

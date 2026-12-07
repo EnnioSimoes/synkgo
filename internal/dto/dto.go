@@ -9,9 +9,10 @@ type Database struct {
 }
 
 type Config struct {
-	DatabaseSource      Database `json:"database_source"`
-	DatabaseDestination Database `json:"database_destination"`
-	Tables              []string `json:"tables"`
+	DatabaseSource      Database                     `json:"database_source"`
+	DatabaseDestination Database                     `json:"database_destination"`
+	Tables              []string                     `json:"tables"`
+	Masking             map[string]map[string]string `json:"masking,omitempty"`
 }
 
 func (c *Config) SetDatabaseSource(db Database) {

@@ -1,11 +1,14 @@
 package prompts
 
 import (
+	"errors"
 	"fmt"
-	"os"
 
 	"github.com/manifoldco/promptui"
 )
+
+// ErrInterrupted indica que o usuário cancelou o prompt com Ctrl+C.
+var ErrInterrupted = errors.New("operation cancelled by user")
 
 func RunPrompt(label string) (string, error) {
 	prompt := promptui.Prompt{
@@ -14,97 +17,164 @@ func RunPrompt(label string) (string, error) {
 
 	result, err := prompt.Run()
 	if err != nil {
-		return "", fmt.Errorf("prompt failed %v", err)
+		if errors.Is(err, promptui.ErrInterrupt) {
+			return "", ErrInterrupted
+		}
+		return "", fmt.Errorf("prompt %q failed: %w", label, err)
 	}
 
 	return result, nil
 }
 
-func RunMultiSelectTablesPrompt(items []string) ([]string, error) {
-	// items := []string{"clientes", "fornecedores", "pedidos", "produtos", "vendas"}
-	finalSelection := []string{}
-	selectedItemsMap := make(map[string]bool)
+// RunPasswordPrompt solicita uma senha mascarando os caracteres digitados.
+func RunPasswordPrompt(label string) (string, error) {
+	prompt := promptui.Prompt{
+		Label: label,
+		Mask:  '*',
+	}
 
+	result, err := prompt.Run()
+	if err != nil {
+		if errors.Is(err, promptui.ErrInterrupt) {
+			return "", ErrInterrupted
+		}
+		return "", fmt.Errorf("password prompt %q failed: %w", label, err)
+	}
+
+	return result, nil
+}
+
+// RunConfirmPrompt pede confirmação explícita (y/N) ao usuário antes de ações destrutivas.
+func RunConfirmPrompt(label string) (bool, error) {
+	prompt := promptui.Prompt{
+		Label:     label,
+		IsConfirm: true,
+	}
+
+	_, err := prompt.Run()
+	if err != nil {
+		if errors.Is(err, promptui.ErrAbort) {
+			return false, nil
+		}
+		if errors.Is(err, promptui.ErrInterrupt) {
+			return false, ErrInterrupted
+		}
+		return false, fmt.Errorf("confirmation prompt failed: %w", err)
+	}
+
+	return true, nil
+}
+
+// RunSelectConfigFilePrompt permite ao usuário escolher entre múltiplos arquivos synkgo-*.json.
+func RunSelectConfigFilePrompt(files []string) (string, error) {
+	if len(files) == 0 {
+		return "", errors.New("no configuration files available")
+	}
+	prompt := promptui.Select{
+		Label: "Multiple configuration files found. Select one",
+		Items: files,
+		Size:  min(len(files), 10),
+	}
+	_, result, err := prompt.Run()
+	if err != nil {
+		if errors.Is(err, promptui.ErrInterrupt) {
+			return "", ErrInterrupted
+		}
+		return "", fmt.Errorf("config selection prompt failed: %w", err)
+	}
+	return result, nil
+}
+
+// RunMultiSelectTablesPrompt exibe um seletor interativo de múltiplas tabelas.
+// Mantém a posição do cursor ao marcar/desmarcar, pré-marca tabelas já salvas
+// e usa checkboxes ASCII de largura fixa para evitar glitches visuais no terminal.
+func RunMultiSelectTablesPrompt(items []string, preselected []string) ([]string, error) {
 	if len(items) == 0 {
-		fmt.Println("Any items to select")
-		return nil, fmt.Errorf("no items to select")
+		return nil, errors.New("no matching tables available to select")
 	}
 
-	for _, item := range items {
-		selectedItemsMap[item] = false
+	preSet := make(map[string]struct{}, len(preselected))
+	for _, p := range preselected {
+		preSet[p] = struct{}{}
 	}
+
+	selected := make([]bool, len(items))
+	selectedCount := 0
+	for i, item := range items {
+		if _, ok := preSet[item]; ok {
+			selected[i] = true
+			selectedCount++
+		}
+	}
+
+	cursorPos := 0
+	scrollPos := 0
 
 	for {
-		displayItems := []string{}
-		// Show the selected items with a check mark using the symbol "✓"
-		itemMap := make(map[string]string)
-
-		for _, item := range items {
-			prefix := "[ ]"
-			if selectedItemsMap[item] {
-				prefix = "[✅]"
+		displayItems := make([]string, len(items)+1)
+		for i, item := range items {
+			mark := "[ ]"
+			if selected[i] {
+				mark = "[x]"
 			}
-			displayItem := fmt.Sprintf("%s %s", prefix, item)
-			displayItems = append(displayItems, displayItem)
-			itemMap[displayItem] = item // Mapping the string to the original item
+			displayItems[i] = fmt.Sprintf("%s %s", mark, item)
+		}
+		displayItems[len(items)] = fmt.Sprintf(">>> Save & Finish (%d selected)", selectedCount)
+
+		size := len(displayItems)
+		if size > 15 {
+			size = 15
 		}
 
-		// Adiciona a opção de finalizar
-		doneOption := "--- Finish ---"
-		displayItems = append(displayItems, doneOption)
-		itemMap[doneOption] = "__DONE__" // A special value to identify the finish action
-
 		prompt := promptui.Select{
-			Label: "Select items (use arrows, Enter to toggle, select Finish to Save Selection when done)",
-			Items: displayItems,
-			Size:  len(displayItems), // Show all items + finish option
-			// Customizing templates for better visual feedback (optional)
+			Label:        "Select tables (arrows to move, Enter to toggle, Save & Finish when done)",
+			Items:        displayItems,
+			Size:         size,
+			HideSelected: true,
 			Templates: &promptui.SelectTemplates{
-				Selected: fmt.Sprintf("%s {{ . | green | bold }}", promptui.IconGood),
-				Active:   fmt.Sprintf("%s {{ . | cyan | underline }}", promptui.IconSelect),
+				Active:   "> {{ . | cyan | bold }}",
 				Inactive: "  {{ . }}",
 			},
 		}
 
-		_, result, err := prompt.Run()
-
+		idx, _, err := prompt.RunCursorAt(cursorPos, scrollPos)
 		if err != nil {
-			// Treat Ctrl+C interruption
-			if err == promptui.ErrInterrupt {
-				fmt.Println("User interrupted selection.")
-				os.Exit(0) // Graceful exit
+			if errors.Is(err, promptui.ErrInterrupt) {
+				return nil, ErrInterrupted
 			}
-			fmt.Printf("Erro no prompt: %v\n", err)
-			os.Exit(1) // Exit with error
-			return nil, err
+			return nil, fmt.Errorf("table selection prompt failed: %w", err)
 		}
 
-		selectedKey := itemMap[result] // Obtain the original item or the special action
-
-		if selectedKey == "__DONE__" {
-			break // Exit the loop if "Finish Selection" was chosen
+		if idx == len(items) {
+			break
 		}
 
-		// Alternates the selection state of the chosen item
-		selectedItemsMap[selectedKey] = !selectedItemsMap[selectedKey]
+		selected[idx] = !selected[idx]
+		if selected[idx] {
+			selectedCount++
+		} else {
+			selectedCount--
+		}
+
+		cursorPos = idx
+		scrollPos = prompt.ScrollPosition()
 	}
 
-	// Collects the items that were actually selected
-	for item, isSelected := range selectedItemsMap {
-		if isSelected {
+	var finalSelection []string
+	for i, item := range items {
+		if selected[i] {
 			finalSelection = append(finalSelection, item)
 		}
 	}
 
 	if len(finalSelection) > 0 {
-		fmt.Println("\nSelected items:")
+		fmt.Println("\nSelected tables:")
 		for _, item := range finalSelection {
-			fmt.Printf("- %s\n", item)
+			fmt.Printf("  - %s\n", item)
 		}
-
-		return finalSelection, nil
+	} else {
+		fmt.Println("\nNo tables selected.")
 	}
 
-	fmt.Println("\nNo item was selected.")
 	return finalSelection, nil
 }
